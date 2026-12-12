@@ -1,0 +1,1 @@
+import {MfaManager} from "@/components/mfa-manager";export default function Page(){return <><div className="dash-heading"><div><span className="page-eyebrow">SIGN-IN PROTECTION</span><h1>Account security</h1><p>Manage authenticator-based multi-factor authentication.</p></div></div><MfaManager/></>}

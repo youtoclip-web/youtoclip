@@ -33,4 +33,3 @@ The admin area is protected by a server-side user allowlist/database grant and T
 ## Verification
 
 `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` are the local checks. Database writes and deployment are intentionally gated on service identity/configuration checks.
-

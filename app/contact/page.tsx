@@ -1,0 +1,3 @@
+import Link from "next/link";
+import { PublicPage } from "@/components/public-page";
+export default function Page() { return <PublicPage kicker="Support" title="We’re here to help." lede="Contact details for the operating business have not been configured yet. Use your account dashboard for service and billing issues once an account is available."><div className="legal-card"><h2>Support setup pending</h2><p>No support email or business address has been provided. We will not invent one. Set SUPPORT_EMAIL and business contact details before public launch.</p><Link className="button button-outline" href="/signup">Create an account</Link></div></PublicPage>; }

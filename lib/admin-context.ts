@@ -1,0 +1,2 @@
+import "server-only";import {getCurrentUser} from "@/lib/supabase/server";import {authorizeAdmin} from "@/lib/api-auth";import {createSupabaseAdminClient} from "@/lib/supabase/admin";
+export async function getAdminContext(){const user=await getCurrentUser();if(!user)return{user:null,db:null,authorized:false};const authorized=await authorizeAdmin(user);return{user,authorized,db:authorized?createSupabaseAdminClient():null};}
