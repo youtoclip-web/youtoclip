@@ -8,21 +8,22 @@ export const runtime = "nodejs";
 
 const activeStatuses = ["uploading", "queued", "preparing", "transcribing", "selecting_moments", "rendering", "finalizing"];
 type AdminDb = NonNullable<ReturnType<typeof createSupabaseAdminClient>>;
+type UserDb = NonNullable<Awaited<ReturnType<typeof import("@/lib/supabase/server").createSupabaseServerClient>>>;
 function omitEntitlementId<T extends { entitlement_id: string }>(job: T) {
   const { entitlement_id, ...visible } = job;
   void entitlement_id;
   return visible;
 }
 
-async function getTrialAds(db: AdminDb, activeJobs: Array<{ id: string; entitlement_id: string }>) {
+async function getTrialAds(userDb: UserDb, adminDb: AdminDb, activeJobs: Array<{ id: string; entitlement_id: string }>) {
   if (!activeJobs.length) return null;
   const ids = [...new Set(activeJobs.map((job) => job.entitlement_id))];
-  const { data: entitlements } = await db.from("entitlements").select("id,plan_code").in("id", ids);
+  const { data: entitlements } = await userDb.from("entitlements").select("id,plan_code").in("id", ids);
   const trialIds = new Set((entitlements || []).filter((entitlement) => entitlement.plan_code === "free_trial").map((entitlement) => entitlement.id));
   const jobIds = activeJobs.filter((job) => trialIds.has(job.entitlement_id)).map((job) => job.id);
   if (!jobIds.length) return null;
 
-  const { data } = await db.from("ad_config").select("enabled,provider,publisher_id,slot_ids").eq("id", true).maybeSingle();
+  const { data } = await adminDb.from("ad_config").select("enabled,provider,publisher_id,slot_ids").eq("id", true).maybeSingle();
   if (!data) return { enabled: false, provider: null, publisherId: null, slotIds: {}, jobIds };
   return {
     enabled: Boolean(data.enabled),
@@ -37,21 +38,22 @@ export async function GET(request: NextRequest) {
   const auth = await authenticateRequest();
   if (!auth.user) return auth.response;
   if (!hasSupabaseServerConfig()) return apiError("Supabase server credentials are not configured.", 503);
-  const db = createSupabaseAdminClient();
-  if (!db) return apiError("Supabase is not configured.", 503);
+  const userDb = auth.supabase;
+  const adminDb = createSupabaseAdminClient();
+  if (!adminDb) return apiError("Supabase is not configured.", 503);
 
   const id = request.nextUrl.searchParams.get("id");
   if (id) {
-    const { data, error } = await db.from("processing_jobs").select("id,status,stage,progress,error_code,created_at,finished_at,output_format,requested_clip_count,entitlement_id,uploads(original_name),generated_clips(id,title,duration_seconds,start_seconds,end_seconds,download_expires_at,deleted_at)").eq("id", id).eq("user_id", auth.user.id).maybeSingle();
+    const { data, error } = await userDb.from("processing_jobs").select("id,status,stage,progress,error_code,created_at,finished_at,output_format,requested_clip_count,entitlement_id,uploads(original_name),generated_clips(id,title,duration_seconds,start_seconds,end_seconds,download_expires_at,deleted_at)").eq("id", id).eq("user_id", auth.user.id).maybeSingle();
     if (error || !data) return apiError("Job not found.", 404, "NOT_FOUND");
-    const trialAds = activeStatuses.includes(data.status) ? await getTrialAds(db, [data]) : null;
+    const trialAds = activeStatuses.includes(data.status) ? await getTrialAds(userDb, adminDb, [data]) : null;
     return apiSuccess({ job: omitEntitlementId(data), trialAds, serverNow: new Date().toISOString() });
   }
 
-  const { data, error } = await db.from("processing_jobs").select("id,status,stage,progress,error_code,created_at,finished_at,output_format,requested_clip_count,entitlement_id,uploads(original_name),generated_clips(id,title,duration_seconds,download_expires_at,deleted_at)").eq("user_id", auth.user.id).order("created_at", { ascending: false }).limit(50);
+  const { data, error } = await userDb.from("processing_jobs").select("id,status,stage,progress,error_code,created_at,finished_at,output_format,requested_clip_count,entitlement_id,uploads(original_name),generated_clips(id,title,duration_seconds,download_expires_at,deleted_at)").eq("user_id", auth.user.id).order("created_at", { ascending: false }).limit(50);
   if (error) return apiError("Could not load processing jobs.", 503, "DATABASE_ERROR");
   const jobs = data || [];
   const activeJobs = jobs.filter((job) => activeStatuses.includes(job.status));
-  const trialAds = await getTrialAds(db, activeJobs);
+  const trialAds = await getTrialAds(userDb, adminDb, activeJobs);
   return apiSuccess({ jobs: jobs.map(omitEntitlementId), trialAds, serverNow: new Date().toISOString() });
 }

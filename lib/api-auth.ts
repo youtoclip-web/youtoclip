@@ -1,6 +1,5 @@
 import "server-only";
 import { apiError } from "@/lib/http";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { serverEnv } from "@/lib/env";
 import type { User } from "@supabase/supabase-js";
@@ -10,15 +9,15 @@ export async function authenticateRequest() {
   if (!client) return { user: null, response: apiError("Supabase is not configured yet.", 503, "SUPABASE_NOT_CONFIGURED") };
   const { data, error } = await client.auth.getUser();
   if (error || !data.user) return { user: null, response: apiError("Sign in to continue.", 401, "AUTH_REQUIRED") };
-  return { user: data.user as User, response: null };
+  return { user: data.user as User, response: null, supabase: client };
 }
 
 export async function authorizeAdmin(user: User) {
   let allowed = serverEnv.adminUserIds.has(user.id);
   if (!allowed) {
-    const admin = createSupabaseAdminClient();
-    if (!admin) return false;
-    const { data, error } = await admin.from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
+    const session = await createSupabaseServerClient();
+    if (!session) return false;
+    const { data, error } = await session.from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
     allowed = !error && Boolean(data);
   }
   if (!allowed) return false;
