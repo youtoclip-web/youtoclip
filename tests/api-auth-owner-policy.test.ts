@@ -13,7 +13,12 @@ describe("admin authorization lookup", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("checks the caller's admin_users row through the authenticated session", async () => {
-    const query: Record<string, any> = {};
+    type Query = {
+      select: (column: string) => Query;
+      eq: (column: string, value: string) => Query;
+      maybeSingle: () => Promise<{ data: { user_id: string } | null; error: null }>;
+    };
+    const query = {} as Query;
     query.select = vi.fn(() => query);
     query.eq = vi.fn(() => query);
     query.maybeSingle = vi.fn(async () => ({ data: { user_id: "admin-a" }, error: null }));

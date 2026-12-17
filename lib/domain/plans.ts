@@ -1,4 +1,7 @@
 import { serverEnv } from "@/lib/env";
+import { FREE_TRIAL_CLIPS_PER_VIDEO } from "@/lib/domain/plan-limits";
+
+export { FREE_TRIAL_CLIPS_PER_VIDEO } from "@/lib/domain/plan-limits";
 
 export type PlanCode = "free_trial" | "pass_24h" | "two_video_199" | "weekly_499";
 export type OutputFormat = "captions" | "split_70_30";
@@ -27,12 +30,12 @@ export function getPlans(passMaxDurationSeconds = serverEnv.pass24hMaxVideoSecon
       code: "free_trial",
       name: "Free trial",
       priceInr: 0,
-      description: "Try the full clip workflow after verifying your mobile number.",
+      description: "Try the full clip workflow after email confirmation. A submitted phone number limits repeat trial claims; it is not phone-verified.",
       active: true,
       purchasable: false,
       durationLabel: "Up to 15 minutes per video",
       maxDurationSeconds: 15 * 60,
-      clipsPerVideo: 5,
+      clipsPerVideo: FREE_TRIAL_CLIPS_PER_VIDEO,
       maxUploads: 3,
       maxUploadsPerKolkataDay: 1,
       maxClipsTotal: 15,

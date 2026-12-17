@@ -3,16 +3,25 @@ import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   createSupabaseServerClient: vi.fn(),
+  createSupabaseAdminClient: vi.fn(),
+  serverEnv: { phoneHashSecret: "unit-test-phone-hash-key" },
   rateLimit: vi.fn(async () => true),
-  signUp: vi.fn(async () => ({ error: null })),
+  rateLimitDecision: vi.fn(async () => ({ allowed: true })),
   resend: vi.fn(async () => ({ error: null })),
-  signInWithOtp: vi.fn(async () => ({ error: null })),
-  verifyOtp: vi.fn(async () => ({ error: null })),
+  verifyOtp: vi.fn(async () => ({
+    data: { user: { id: "user-a", email: "user@example.com", email_confirmed_at: "2026-12-15", app_metadata: { trial_phone_e164: "+919876543210" } } },
+    error: null,
+  })),
+  createUser: vi.fn(async () => ({ data: { user: { id: "user-a" } }, error: null })),
+  rpc: vi.fn(async () => ({ error: null })),
+  signInWithPassword: vi.fn(async () => ({ data: { user: { id: "user-a", email_confirmed_at: "2026-12-15" } }, error: null })),
+  signOut: vi.fn(async () => ({ error: null })),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: mocks.createSupabaseServerClient }));
-vi.mock("@/lib/rate-limit", () => ({ rateLimit: mocks.rateLimit }));
-vi.mock("@/lib/public-env", () => ({ publicEnv: { appUrl: "http://localhost:3000" } }));
+vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: mocks.createSupabaseAdminClient }));
+vi.mock("@/lib/env", () => ({ serverEnv: mocks.serverEnv }));
+vi.mock("@/lib/rate-limit", () => ({ rateLimit: mocks.rateLimit, rateLimitDecision: mocks.rateLimitDecision }));
 
 function makeRequest(path: string, body: unknown) {
   return new NextRequest(`http://localhost${path}`, {
@@ -25,19 +34,22 @@ function makeRequest(path: string, body: unknown) {
 describe("Supabase email OTP routes", () => {
   const supabase = {
     auth: {
-      signUp: mocks.signUp,
       resend: mocks.resend,
-      signInWithOtp: mocks.signInWithOtp,
       verifyOtp: mocks.verifyOtp,
+      signInWithPassword: mocks.signInWithPassword,
+      signOut: mocks.signOut,
     },
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.rateLimit.mockResolvedValue(true);
+    mocks.rateLimitDecision.mockResolvedValue({ allowed: true });
     mocks.createSupabaseServerClient.mockResolvedValue(supabase);
+    mocks.createSupabaseAdminClient.mockReturnValue({ auth: { admin: { createUser: mocks.createUser } }, rpc: mocks.rpc });
   });
 
-  it("starts signup using the existing password account and requests confirmation by email OTP", async () => {
+  it("creates an unconfirmed password account and requests signup OTP for the submitted email", async () => {
     const { POST } = await import("@/app/api/auth/signup/route");
     const response = await POST(makeRequest("/api/auth/signup", {
       email: "user@example.com",
@@ -47,8 +59,18 @@ describe("Supabase email OTP routes", () => {
     const body = await response.json();
 
     expect(response.status).toBe(201);
-    expect(body.message).toContain("6-digit confirmation code");
-    expect(mocks.signUp).toHaveBeenCalledWith(expect.objectContaining({ email: "user@example.com" }));
+    expect(body.message).toContain("six-digit confirmation code");
+    expect(body.emailOtpRequested).toBe(true);
+    expect(mocks.createUser).toHaveBeenCalledWith(expect.objectContaining({
+      email: "user@example.com",
+      email_confirm: false,
+      app_metadata: { trial_phone_e164: "+919876543210" },
+    }));
+    expect(mocks.resend).toHaveBeenCalledWith({
+      type: "signup",
+      email: "user@example.com",
+      options: { emailRedirectTo: expect.stringMatching(/\/auth\/callback$/) },
+    });
   });
 
   it("verifies signup confirmation codes with the signup OTP type", async () => {
@@ -63,6 +85,7 @@ describe("Supabase email OTP routes", () => {
     expect(response.status).toBe(200);
     expect(body.redirect).toBe("/dashboard");
     expect(mocks.verifyOtp).toHaveBeenCalledWith({ email: "user@example.com", token: "123456", type: "signup" });
+    expect(mocks.rpc).toHaveBeenCalledWith("confirm_phone_and_claim_trial", expect.objectContaining({ p_user_id: "user-a" }));
   });
 
   it("resends signup confirmation codes with rate limiting", async () => {
@@ -70,42 +93,24 @@ describe("Supabase email OTP routes", () => {
     const response = await POST(makeRequest("/api/auth/verify-email", { action: "resend", email: "user@example.com" }));
 
     expect(response.status).toBe(200);
-    expect(mocks.rateLimit).toHaveBeenCalledWith(expect.any(NextRequest), "signup-otp-resend", 3, 60_000);
+    expect(mocks.rateLimitDecision).toHaveBeenCalledWith(expect.any(NextRequest), "signup-otp-resend", 3, 60_000);
+    expect((await response.clone().json()).emailOtpRequested).toBe(true);
     expect(mocks.resend).toHaveBeenCalledWith(expect.objectContaining({ type: "signup", email: "user@example.com" }));
   });
 
-  it("sends passwordless login OTP without allowing implicit account creation", async () => {
-    const { POST } = await import("@/app/api/auth/email-otp/route");
-    const response = await POST(makeRequest("/api/auth/email-otp", { action: "send", email: "user@example.com" }));
+  it("uses password login and refuses to establish a session until email is confirmed", async () => {
+    const { POST } = await import("@/app/api/auth/login/route");
+    const response = await POST(makeRequest("/api/auth/login", { email: "user@example.com", password: "a-long-password" }));
 
     expect(response.status).toBe(200);
-    expect(mocks.signInWithOtp).toHaveBeenCalledWith({ email: "user@example.com", options: { shouldCreateUser: false } });
+    expect(mocks.signInWithPassword).toHaveBeenCalledWith({ email: "user@example.com", password: "a-long-password" });
   });
 
-  it("verifies login OTP with email type and a bounded attempt rate", async () => {
-    const { POST } = await import("@/app/api/auth/email-otp/route");
-    const response = await POST(makeRequest("/api/auth/email-otp", {
-      action: "verify",
-      email: "user@example.com",
-      token: "654321",
-    }));
-    const body = await response.json();
-
-    expect(response.status).toBe(200);
-    expect(body.redirect).toBe("/dashboard");
-    expect(mocks.verifyOtp).toHaveBeenCalledWith({ email: "user@example.com", token: "654321", type: "email" });
-    expect(mocks.rateLimit).toHaveBeenCalledWith(expect.any(NextRequest), "login-otp-verify", 10, 60_000);
-  });
-
-  it("rejects malformed codes before contacting Supabase", async () => {
-    const { POST } = await import("@/app/api/auth/email-otp/route");
-    const response = await POST(makeRequest("/api/auth/email-otp", {
-      action: "verify",
-      email: "user@example.com",
-      token: "12ab",
-    }));
-
-    expect(response.status).toBe(400);
+  it("keeps legacy phone-SMS and passwordless email-code endpoints disabled", async () => {
+    const phone = await import("@/app/api/auth/verify/route");
+    const emailCode = await import("@/app/api/auth/email-otp/route");
+    expect((await phone.POST()).status).toBe(410);
+    expect((await emailCode.POST()).status).toBe(410);
     expect(mocks.verifyOtp).not.toHaveBeenCalled();
   });
 });

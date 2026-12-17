@@ -34,7 +34,7 @@ type QueryResult = { data?: unknown; error?: unknown };
 
 function makeQuery(result: QueryResult) {
   const filters: Array<[string, ...unknown[]]> = [];
-  const query: Record<string, any> = { filters };
+  const query: Record<string, unknown> & { filters: Array<[string, ...unknown[]]> } = { filters };
   for (const method of ["select", "order", "limit", "in", "is", "update", "insert", "upsert"]) {
     query[method] = vi.fn((...args: unknown[]) => {
       if (method !== "select" && method !== "order" && method !== "limit") filters.push([method, ...args]);

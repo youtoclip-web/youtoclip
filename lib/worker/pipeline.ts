@@ -13,6 +13,7 @@ import { AbortMultipartUploadCommand } from "@aws-sdk/client-s3";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { serverEnv, hasAiConfig, hasR2Config } from "@/lib/env";
 import { deleteMediaObject, downloadMediaObject, getR2Client, uploadMediaFile } from "@/lib/storage/r2";
+import { isOwnedJobClipObjectKey, isOwnedOriginalObjectKey, mediaCleanupCutoff } from "@/lib/worker/retention";
 
 const execFileAsync=promisify(execFile);
 type Segment={start:number;end:number;text:string};
@@ -54,8 +55,58 @@ export async function processJob(job:QueuedJob){const {db,ai}=tools();const work
  }catch(error){for(const key of uploadedKeys){try{await deleteMediaObject(key);await db.from("storage_objects").update({deleted_at:new Date().toISOString()}).eq("object_key",key);}catch{}}throw error;
  }finally{await rm(workdir,{recursive:true,force:true});}}
 
-export async function cleanupExpired(){const {db}=tools();const {data,error}=await db.rpc("worker_due_cleanup",{p_limit:100});if(error)throw new Error("Could not load expired media cleanup records.");for(const row of data||[]){let failure:string|null=null;try{await deleteMediaObject(row.object_key);}catch(e){failure=e instanceof Error?e.message:"R2 deletion failed";}await db.rpc("worker_mark_cleanup",{p_queue_id:row.queue_id,p_error:failure});}}
+async function cleanupRetainedOriginal(db:NonNullable<ReturnType<typeof createSupabaseAdminClient>>,upload:{id:string;user_id:string;original_object_key:string},status:"complete"|"failed"){
+ if(!isOwnedOriginalObjectKey(upload.user_id,upload.original_object_key)){console.error(JSON.stringify({event:"original_retention_key_rejected",code:"UNSAFE_OBJECT_KEY"}));return;}
+ try{
+  await deleteMediaObject(upload.original_object_key);
+  const deletedAt=new Date().toISOString();
+  const {error:metadataError}=await db.from("storage_objects").update({deleted_at:deletedAt}).eq("upload_id",upload.id).eq("user_id",upload.user_id).eq("object_key",upload.original_object_key).eq("kind","original").is("deleted_at",null);
+  if(metadataError)throw new Error("Original storage metadata could not be updated.");
+  const {error:uploadError}=await db.from("uploads").update({upload_status:"deleted"}).eq("id",upload.id).eq("user_id",upload.user_id).eq("upload_status",status);
+  if(uploadError)throw new Error("Original upload status could not be updated.");
+ }catch{console.error(JSON.stringify({event:"original_retention_cleanup_failed",code:"MEDIA_CLEANUP_FAILED"}));}
+}
 
-export async function cleanupAbandonedMultipart(){const {db}=tools();const before=new Date(Date.now()-24*60*60*1000).toISOString();const {data,error}=await db.from("uploads").select("id,user_id,original_object_key,multipart_upload_id").eq("upload_status","uploading").not("multipart_upload_id","is",null).lt("created_at",before).limit(50);if(error)throw new Error("Could not inspect abandoned multipart uploads.");for(const upload of data||[]){try{await getR2Client().send(new AbortMultipartUploadCommand({Bucket:serverEnv.r2BucketName,Key:upload.original_object_key,UploadId:upload.multipart_upload_id}));await deleteMediaObject(upload.original_object_key);const {data:job}=await db.from("processing_jobs").select("id").eq("upload_id",upload.id).maybeSingle();if(job)await db.rpc("worker_fail_job",{p_job_id:job.id,p_code:"UPLOAD_ABANDONED",p_message:"The multipart upload was abandoned for more than 24 hours."});await db.from("storage_objects").update({deleted_at:new Date().toISOString()}).eq("object_key",upload.original_object_key);}catch(e){console.error(JSON.stringify({event:"abandoned_upload_cleanup_failed",uploadId:upload.id,message:e instanceof Error?e.message:"unknown"}));}}}
+async function cleanupExpiredOriginals(db:NonNullable<ReturnType<typeof createSupabaseAdminClient>>){
+ const {data,error}=await db.from("uploads").select("id,user_id,original_object_key").eq("upload_status","complete").lt("completed_at",mediaCleanupCutoff()).limit(100);
+ if(error)throw new Error("Could not inspect completed uploads for retention cleanup.");
+ for(const upload of data||[])await cleanupRetainedOriginal(db,upload,"complete");
+}
 
-export async function workerCycle(){const {db}=tools();await cleanupExpired();await cleanupAbandonedMultipart();const {data,error}=await db.rpc("worker_claim_next_job");if(error)throw new Error("Could not claim a background video job.");const job=(Array.isArray(data)?data[0]:data) as QueuedJob|undefined;if(!job)return false;try{await processJob(job);}catch(e){const message=e instanceof Error?e.message:"Unknown processing error";console.error(JSON.stringify({event:"video_job_attempt_failed",jobId:job.id,attempt:job.attempts,code:"PROCESSING_FAILED"}));if(job.attempts<3){await db.rpc("worker_retry_job",{p_job_id:job.id,p_error:message});}else{await db.rpc("worker_fail_job",{p_job_id:job.id,p_code:"PROCESSING_FAILED",p_message:message});}}return true;}
+async function cleanupExpiredFailedJobMedia(db:NonNullable<ReturnType<typeof createSupabaseAdminClient>>){
+ const {data:jobs,error}=await db.from("processing_jobs").select("id,user_id,upload_id").eq("status","failed").lt("finished_at",mediaCleanupCutoff()).limit(50);
+ if(error)throw new Error("Could not inspect failed jobs for retention cleanup.");
+ for(const job of jobs||[]){
+  const {data:upload,error:uploadError}=await db.from("uploads").select("id,user_id,original_object_key").eq("id",job.upload_id).eq("user_id",job.user_id).eq("upload_status","failed").maybeSingle();
+  if(uploadError)throw new Error("Could not inspect failed upload media.");
+  if(upload)await cleanupRetainedOriginal(db,upload,"failed");
+  const {data:objects,error:objectsError}=await db.from("storage_objects").select("object_key").eq("job_id",job.id).eq("user_id",job.user_id).eq("kind","clip").is("deleted_at",null).limit(50);
+  if(objectsError)throw new Error("Could not inspect failed job output media.");
+  for(const object of objects||[]){
+   if(!isOwnedJobClipObjectKey(job.user_id,job.id,object.object_key)){console.error(JSON.stringify({event:"failed_clip_retention_key_rejected",code:"UNSAFE_OBJECT_KEY"}));continue;}
+   try{
+    await deleteMediaObject(object.object_key);
+    const {error:metadataError}=await db.from("storage_objects").update({deleted_at:new Date().toISOString()}).eq("job_id",job.id).eq("user_id",job.user_id).eq("object_key",object.object_key).eq("kind","clip").is("deleted_at",null);
+    if(metadataError)throw new Error("Failed clip metadata could not be updated.");
+   }catch{console.error(JSON.stringify({event:"failed_clip_retention_cleanup_failed",code:"MEDIA_CLEANUP_FAILED"}));}
+  }
+ }
+}
+
+export async function cleanupExpired(){
+ const {db}=tools();
+ const {data,error}=await db.rpc("worker_due_cleanup",{p_limit:100});
+ if(error)throw new Error("Could not load expired media cleanup records.");
+ for(const row of data||[]){
+  let failure:string|null=null;
+  try{await deleteMediaObject(row.object_key);}catch(e){failure=e instanceof Error?e.message:"R2 deletion failed";}
+  const {error:markError}=await db.rpc("worker_mark_cleanup",{p_queue_id:row.queue_id,p_error:failure});
+  if(markError)throw new Error("Could not update expired media cleanup status.");
+ }
+ await cleanupExpiredOriginals(db);
+ await cleanupExpiredFailedJobMedia(db);
+}
+
+export async function cleanupAbandonedMultipart(){const {db}=tools();const before=new Date(Date.now()-24*60*60*1000).toISOString();const {data,error}=await db.from("uploads").select("id,user_id,original_object_key,multipart_upload_id").eq("upload_status","uploading").not("multipart_upload_id","is",null).lt("created_at",before).limit(50);if(error)throw new Error("Could not inspect abandoned multipart uploads.");for(const upload of data||[]){try{await getR2Client().send(new AbortMultipartUploadCommand({Bucket:serverEnv.r2BucketName,Key:upload.original_object_key,UploadId:upload.multipart_upload_id}));await deleteMediaObject(upload.original_object_key);const {data:job}=await db.from("processing_jobs").select("id").eq("upload_id",upload.id).maybeSingle();if(job)await db.rpc("worker_fail_job",{p_job_id:job.id,p_code:"UPLOAD_ABANDONED",p_message:"The multipart upload was abandoned for more than 24 hours."});await db.from("storage_objects").update({deleted_at:new Date().toISOString()}).eq("object_key",upload.original_object_key);}catch{console.error(JSON.stringify({event:"abandoned_upload_cleanup_failed",code:"MEDIA_CLEANUP_FAILED"}));}}}
+
+export async function workerCycle(){const {db}=tools();await cleanupExpired();await cleanupAbandonedMultipart();const {data,error}=await db.rpc("worker_claim_next_job");if(error)throw new Error("Could not claim a background video job.");const job=(Array.isArray(data)?data[0]:data) as QueuedJob|undefined;if(!job)return false;try{await processJob(job);}catch{const message="Video processing failed. Retry later or contact support.";console.error(JSON.stringify({event:"video_job_attempt_failed",attempt:job.attempts,code:"PROCESSING_FAILED"}));if(job.attempts<3){await db.rpc("worker_retry_job",{p_job_id:job.id,p_error:message});}else{await db.rpc("worker_fail_job",{p_job_id:job.id,p_code:"PROCESSING_FAILED",p_message:message});}}return true;}

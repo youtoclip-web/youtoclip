@@ -12,6 +12,7 @@ insert into public.plan_catalog(code,price_inr,active,purchasable,rules) values
 ('weekly_499',499,true,true,'{"valid_seconds":604800,"uploads_per_rolling_24h":2,"uploads_total":14,"max_video_seconds":1800,"clips_per_video":5,"clips_total":70,"ads":false}') on conflict(code) do nothing;
 
 create table public.entitlements(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, plan_code public.plan_code not null references public.plan_catalog(code), status text not null default 'active' check(status in ('active','expired','revoked','pending')), activated_at timestamptz not null default now(), expires_at timestamptz, uploads_used integer not null default 0 check(uploads_used>=0), clips_used integer not null default 0 check(clips_used>=0), first_used_at timestamptz, source_payment_id uuid, created_at timestamptz not null default now());
+create unique index entitlements_one_free_trial_per_user_idx on public.entitlements(user_id) where plan_code='free_trial';
 create index entitlements_user_active_idx on public.entitlements(user_id,status,activated_at desc);
 create table public.payments(id uuid primary key default gen_random_uuid(),user_id uuid not null references auth.users(id) on delete cascade,plan_code public.plan_code not null references public.plan_catalog(code),amount_inr integer not null check(amount_inr>0),currency text not null default 'INR',status text not null check(status in ('created','pending','failed','paid','refunded')),razorpay_order_id text unique,razorpay_payment_id text unique,razorpay_signature text,idempotency_key text not null unique,entitlement_id uuid references public.entitlements(id),failure_code text,created_at timestamptz not null default now(),updated_at timestamptz not null default now());
 create table public.uploads(id uuid primary key,user_id uuid not null references auth.users(id) on delete cascade,original_name text not null,content_type text not null,size_bytes bigint not null check(size_bytes>0),original_object_key text not null unique,multipart_upload_id text,upload_status text not null default 'initiated' check(upload_status in ('initiated','uploading','uploaded','processing','complete','failed','deleted')),duration_seconds numeric,output_format public.output_format,requested_clip_count integer,created_at timestamptz not null default now(),completed_at timestamptz);
@@ -38,10 +39,13 @@ declare uid uuid:=p_user_id; result_id uuid;
 begin
  if auth.role()<>'service_role' then raise exception 'service role required' using errcode='42501'; end if;
  if not exists(select 1 from auth.users where id=uid and phone_confirmed_at is not null) then raise exception 'verified phone required' using errcode='42501'; end if;
+ if p_phone_digest is null or p_phone_digest !~ '^[0-9a-f]{64}$' then raise exception 'invalid phone digest' using errcode='22023'; end if;
  if exists(select 1 from public.profiles p join public.entitlements e on e.user_id=p.user_id where p.phone_digest=p_phone_digest and e.plan_code='free_trial' and p.user_id<>uid) then raise exception 'free trial already used by this mobile number' using errcode='23505'; end if;
  update public.profiles set phone_verified_at=now(),phone_digest=p_phone_digest,updated_at=now() where user_id=uid;
- insert into public.entitlements(user_id,plan_code,status) values(uid,'free_trial','active') on conflict do nothing returning id into result_id;
- if result_id is null then select id into result_id from public.entitlements where user_id=uid and plan_code='free_trial' and status='active' limit 1; end if;
+ select id into result_id from public.entitlements where user_id=uid and plan_code='free_trial' limit 1;
+ if result_id is not null then return result_id; end if;
+ insert into public.entitlements(user_id,plan_code,status) values(uid,'free_trial','active') on conflict (user_id) where plan_code='free_trial' do nothing returning id into result_id;
+ if result_id is null then select id into result_id from public.entitlements where user_id=uid and plan_code='free_trial' limit 1; end if;
  return result_id;
 end $$;
 

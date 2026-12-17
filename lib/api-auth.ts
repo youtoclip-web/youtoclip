@@ -5,11 +5,15 @@ import { serverEnv } from "@/lib/env";
 import type { User } from "@supabase/supabase-js";
 
 export async function authenticateRequest() {
-  const client = await createSupabaseServerClient();
-  if (!client) return { user: null, response: apiError("Supabase is not configured yet.", 503, "SUPABASE_NOT_CONFIGURED") };
-  const { data, error } = await client.auth.getUser();
-  if (error || !data.user) return { user: null, response: apiError("Sign in to continue.", 401, "AUTH_REQUIRED") };
-  return { user: data.user as User, response: null, supabase: client };
+  try {
+    const client = await createSupabaseServerClient();
+    if (!client) return { user: null, response: apiError("Supabase is not configured yet.", 503, "SUPABASE_NOT_CONFIGURED") };
+    const { data, error } = await client.auth.getUser();
+    if (error || !data.user?.email_confirmed_at) return { user: null, response: apiError("Sign in to continue.", 401, "AUTH_REQUIRED") };
+    return { user: data.user as User, response: null, supabase: client };
+  } catch {
+    return { user: null, response: apiError("Sign in to continue.", 401, "AUTH_REQUIRED") };
+  }
 }
 
 export async function authorizeAdmin(user: User) {

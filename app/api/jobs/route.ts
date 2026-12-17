@@ -3,6 +3,7 @@ import { authenticateRequest } from "@/lib/api-auth";
 import { apiError, apiSuccess } from "@/lib/http";
 import { hasSupabaseServerConfig } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { rateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -35,6 +36,7 @@ async function getTrialAds(userDb: UserDb, adminDb: AdminDb, activeJobs: Array<{
 }
 
 export async function GET(request: NextRequest) {
+  if (!await rateLimit(request, "job-reads", 60, 60_000)) return apiError("Too many workspace requests. Try again shortly.", 429, "RATE_LIMITED");
   const auth = await authenticateRequest();
   if (!auth.user) return auth.response;
   if (!hasSupabaseServerConfig()) return apiError("Supabase server credentials are not configured.", 503);

@@ -2,15 +2,18 @@ import { NextRequest } from "next/server";
 import { authenticateRequest } from "@/lib/api-auth";
 import { apiError, apiSuccess, readJson } from "@/lib/http";
 import { signUploadPart } from "@/lib/storage/r2";
+import { rateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
+  if (!await rateLimit(request, "upload-parts", 60, 60_000)) return apiError("Too many upload requests. Try again shortly.", 429, "RATE_LIMITED");
   const auth = await authenticateRequest();
   if (!auth.user) return auth.response;
 
   const { jobId } = await params;
-  const body = await readJson<{ partNumbers: number[] }>(request);
+  if (!await rateLimit(request, "upload-parts-job", 40, 60_000, jobId)) return apiError("Too many upload requests. Try again shortly.", 429, "RATE_LIMITED");
+  const body = await readJson<{ partNumbers: number[] }>(request, 64 * 1024);
   if (!Array.isArray(body?.partNumbers) || body.partNumbers.length < 1 || body.partNumbers.length > 10 || body.partNumbers.some((n) => !Number.isInteger(n) || n < 1 || n > 10000)) {
     return apiError("Invalid upload part list.");
   }

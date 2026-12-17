@@ -1,18 +1,24 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { hasSupabasePublicConfig, publicEnv } from "@/lib/env";
+import { isAllowedApiOrigin } from "@/lib/app-origin";
+import { supabaseCookieOptions } from "@/lib/supabase/cookie-options";
 
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/api/") && request.method !== "GET" && request.nextUrl.pathname !== "/api/payments/webhook") {
     const origin = request.headers.get("origin");
-    let configuredOrigin: string;
-    try { configuredOrigin = new URL(publicEnv.appUrl).origin; } catch { configuredOrigin = ""; }
-    if (!origin || origin !== configuredOrigin) return NextResponse.json({ error: { code: "ORIGIN_REJECTED", message: "Request origin is not allowed." } }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    const allowed = isAllowedApiOrigin(origin, {
+      configuredAppUrl: publicEnv.appUrl,
+      vercelUrl: process.env.VERCEL === "1" ? process.env.VERCEL_URL : undefined,
+      production: process.env.NODE_ENV === "production",
+    });
+    if (!allowed) return NextResponse.json({ error: { code: "ORIGIN_REJECTED", message: "Request origin is not allowed." } }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
   if (!hasSupabasePublicConfig()) return NextResponse.next({ request });
 
   let response = NextResponse.next({ request });
   const supabase = createServerClient(publicEnv.supabaseUrl!, publicEnv.supabasePublishableKey!, {
+    cookieOptions: supabaseCookieOptions,
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(items, headers) {

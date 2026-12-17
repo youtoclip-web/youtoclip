@@ -1,10 +1,19 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { useCallback, useEffect, useState } from "react";
 
 type Factor = { id: string; friendly_name?: string | null; status: string };
+
+async function request<T>(path: string, body?: Record<string, string>): Promise<T> {
+  const response = await fetch(path, {
+    ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+    cache: "no-store",
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error?.message || "The security request could not be completed.");
+  return data as T;
+}
 
 export function MfaManager() {
   const [factors, setFactors] = useState<Factor[]>([]);
@@ -14,81 +23,70 @@ export function MfaManager() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-
-  async function refreshFactors() {
-    if (!supabase) return;
-    const { data, error: listError } = await supabase.auth.mfa.listFactors();
-    if (listError) {
+  const refreshFactors = useCallback(async () => {
+    try {
+      const data = await request<{ factors: Factor[] }>("/api/auth/mfa");
+      setFactors(data.factors || []);
+      setError("");
+    } catch {
       setError("Could not read security factors.");
-      return;
     }
-    setFactors(data.totp || []);
-  }
+  }, []);
 
   useEffect(() => {
-    if (!supabase) return;
-    let current = true;
-    void supabase.auth.mfa.listFactors().then(({ data, error: listError }) => {
-      if (!current) return;
-      if (listError) setError("Could not read security factors.");
-      else setFactors(data.totp || []);
-    });
-    return () => { current = false; };
-  }, [supabase]);
+    const initialize = window.setTimeout(() => void refreshFactors(), 0);
+    return () => window.clearTimeout(initialize);
+  }, [refreshFactors]);
 
   async function enroll() {
-    if (!supabase) return;
     setBusy(true);
     setError("");
-    const { data, error: enrollError } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: "YouToClip authenticator" });
-    setBusy(false);
-    if (enrollError || !data.totp) {
+    try {
+      const data = await request<{ factorId: string; qrCode: string }>("/api/auth/mfa", { action: "enroll" });
+      setFactorId(data.factorId);
+      setQr(data.qrCode.startsWith("<svg") ? `data:image/svg+xml,${encodeURIComponent(data.qrCode)}` : data.qrCode);
+      setMessage("Scan this QR code with an authenticator app, then enter its current code.");
+    } catch {
       setError("Could not enroll an authenticator. Confirm Supabase MFA settings.");
-      return;
+    } finally {
+      setBusy(false);
     }
-    setFactorId(data.id);
-    setQr(data.totp.qr_code.startsWith("<svg") ? `data:image/svg+xml,${encodeURIComponent(data.totp.qr_code)}` : data.totp.qr_code);
-    setMessage("Scan this QR code with an authenticator app, then enter its current code.");
   }
 
   async function verify() {
-    if (!supabase || !factorId) return;
+    if (!factorId) return;
     setBusy(true);
     setError("");
-    const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId });
-    if (challengeError) {
-      setBusy(false);
-      setError("Could not start the verification challenge.");
-      return;
-    }
-    const { error: verifyError } = await supabase.auth.mfa.verify({ factorId, challengeId: challenge.id, code });
-    setBusy(false);
-    if (verifyError) {
+    try {
+      const challenge = await request<{ challengeId: string }>("/api/auth/mfa", { action: "challenge", factorId });
+      const result = await request<{ message: string }>("/api/auth/mfa", { action: "verify", factorId, challengeId: challenge.challengeId, code });
+      setQr("");
+      setFactorId("");
+      setCode("");
+      setMessage(result.message || "Multi-factor authentication is enabled.");
+      await refreshFactors();
+    } catch {
       setError("That authenticator code was not accepted.");
-      return;
+    } finally {
+      setBusy(false);
     }
-    setQr("");
-    setFactorId("");
-    setCode("");
-    setMessage("Multi-factor authentication is enabled.");
-    await refreshFactors();
   }
 
   async function remove(id: string) {
-    if (!supabase || !window.confirm("Remove this authenticator factor? Admin access requires MFA.")) return;
+    if (!window.confirm("Remove this authenticator factor? Admin access requires MFA.")) return;
     setBusy(true);
-    const { error: removeError } = await supabase.auth.mfa.unenroll({ factorId: id });
-    setBusy(false);
-    if (removeError) {
+    setError("");
+    try {
+      const result = await request<{ message: string }>("/api/auth/mfa", { action: "unenroll", factorId: id });
+      setMessage(result.message || "Authenticator factor removed.");
+      await refreshFactors();
+    } catch {
       setError("Could not remove this factor.");
-      return;
+    } finally {
+      setBusy(false);
     }
-    setMessage("Authenticator factor removed.");
-    await refreshFactors();
   }
 
-  if (!supabase) return <p className="form-error">Supabase project configuration is not available.</p>;
   const verified = factors.filter((factor) => factor.status === "verified");
 
   return (

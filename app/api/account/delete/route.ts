@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { authenticateRequest } from "@/lib/api-auth";
 import { apiError, apiSuccess, readJson } from "@/lib/http";
-import { hasR2Config, hasSupabaseServerConfig } from "@/lib/env";
+import { hasR2Config, hasSupabaseServerConfig, serverEnv } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { deleteMediaObject, getR2Client } from "@/lib/storage/r2";
 import { rateLimit } from "@/lib/rate-limit";
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
     for (const upload of uploads || []) {
       if (upload.multipart_upload_id) {
         await getR2Client().send(new AbortMultipartUploadCommand({
-          Bucket: process.env.R2_BUCKET_NAME,
+          Bucket: serverEnv.r2BucketName,
           Key: upload.original_object_key,
           UploadId: upload.multipart_upload_id,
         }));

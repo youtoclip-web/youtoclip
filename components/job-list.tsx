@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Download, Film, RefreshCw } from "lucide-react";
 import { TrialAd } from "@/components/trial-ad";
@@ -25,31 +25,50 @@ export function JobList() {
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [serverNow, setServerNow] = useState<number | null>(null);
   const [trialAds, setTrialAds] = useState<TrialAds>(null);
+  const mounted = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch("/api/jobs", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error?.message || "Could not load jobs.");
+      if (mounted.current) {
+        setJobs(data.jobs || []);
+        setTrialAds(data.trialAds || null);
+        setServerNow(Date.parse(data.serverNow));
+        setError("");
+      }
+    } catch (cause) {
+      if (mounted.current) setError(cause instanceof Error ? cause.message : "Could not load jobs.");
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    const load = async () => {
-      try {
-        const response = await fetch("/api/jobs", { cache: "no-store" });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error?.message || "Could not load jobs.");
-        if (active) {
-          setJobs(data.jobs || []);
-          setTrialAds(data.trialAds || null);
-          setServerNow(Date.parse(data.serverNow));
-          setError("");
-        }
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "Could not load jobs.");
-      } finally {
-        if (active) setLoading(false);
-      }
+    mounted.current = true;
+    const initialLoad = window.setTimeout(() => void load(), 0);
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(initialLoad);
     };
-    void load();
-    const poll = setInterval(() => void load(), 5000);
-    const countdown = setInterval(() => setServerNow((now) => now === null ? null : now + 1000), 1000);
-    return () => { active = false; clearInterval(poll); clearInterval(countdown); };
-  }, []);
+  }, [load]);
+
+  const hasActiveJobs = jobs.some((job) => inProgress(job.status));
+  useEffect(() => {
+    if (!loading && !hasActiveJobs && !error) return;
+    const poll = window.setInterval(() => void load(), 5000);
+    return () => window.clearInterval(poll);
+  }, [error, hasActiveJobs, load, loading]);
+
+  const hasUnexpiredClip = serverNow !== null && jobs.some((job) =>
+    job.generated_clips?.some((clip) => !clip.deleted_at && Date.parse(clip.download_expires_at) > serverNow),
+  );
+  useEffect(() => {
+    if (!hasUnexpiredClip) return;
+    const countdown = window.setInterval(() => setServerNow((now) => now === null ? null : now + 1000), 1000);
+    return () => window.clearInterval(countdown);
+  }, [hasUnexpiredClip]);
 
   async function openClip(clip: Clip, kind: "preview" | "download") {
     try {
@@ -89,8 +108,8 @@ export function JobList() {
                     return (
                       <div className="panel-card" key={clip.id} style={{ marginTop: 10 }}>
                         <strong>{clip.title}</strong>
-                        <small style={{ display: "block", color: "#8090a9", marginTop: 4 }}>{clip.duration_seconds.toFixed(1)} sec · Private access ends in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</small>
-                        {previews[clip.id] && <video controls preload="metadata" src={previews[clip.id]} style={{ display: "block", width: "min(100%,300px)", maxHeight: 520, borderRadius: 12, marginTop: 10, background: "#050811" }} />}
+                        <small style={{ display: "block", color: "var(--muted)", marginTop: 4 }}>{clip.duration_seconds.toFixed(1)} sec · Private access ends in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</small>
+                        {previews[clip.id] && <video controls preload="metadata" src={previews[clip.id]} style={{ display: "block", width: "min(100%,300px)", maxHeight: 520, borderRadius: 12, marginTop: 10, background: "var(--panel-2)" }} />}
                         <div className="job-actions" style={{ marginTop: 10 }}>
                           <button className="button button-outline" onClick={() => void openClip(clip, "preview")} disabled={remaining <= 0}>Preview</button>
                           <button className="button button-primary" onClick={() => void openClip(clip, "download")} disabled={remaining <= 0}><Download size={13} /> Download</button>

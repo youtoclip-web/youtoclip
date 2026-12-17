@@ -25,6 +25,17 @@ describe("central plan rules", () => {
     expect(validateClipCount("weekly_499", 0)).toBe(false);
   });
 
+  it("keeps the intended zero-price free trial limits", () => {
+    const trial = getPlan("free_trial");
+    expect(trial.priceInr).toBe(0);
+    expect(trial.maxUploads).toBe(3);
+    expect(trial.maxUploadsPerKolkataDay).toBe(1);
+    expect(trial.maxDurationSeconds).toBe(900);
+    expect(trial.clipsPerVideo).toBe(5);
+    expect(trial.maxClipsTotal).toBe(15);
+    expect(trial.adSupported).toBe(true);
+  });
+
   it("enforces configured video duration and disables plans without one", () => {
     expect(validateVideoDuration("free_trial", 900)).toBe(true);
     expect(validateVideoDuration("free_trial", 901)).toBe(false);

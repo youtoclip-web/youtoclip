@@ -1,57 +1,90 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, AudioLines, Captions, Check, Clapperboard, Clock3, Film, Play, Sparkles, Upload, WandSparkles } from "lucide-react";
+import { ArrowDownRight, ArrowRight, AudioLines, Captions, Check, Clapperboard, Film, Upload } from "lucide-react";
+import { MarketingFaq } from "@/components/marketing-faq";
+import { MarketingPricing } from "@/components/marketing-pricing";
 
 const capabilities = [
-  { icon: AudioLines, title: "Meaning before minutes", text: "Find useful explanations, strong reactions, and engaging exchanges instead of slicing a video into equal chunks." },
-  { icon: Captions, title: "Captions that follow the words", text: "Choose synchronized subtitles while keeping the speaker’s original voice and audio intact." },
-  { icon: Clapperboard, title: "Made for vertical viewing", text: "Create clean 9:16 clips, with a second 70:30 layout option for a split-screen finish." },
+  { icon: AudioLines, title: "AI-selected highlights", text: "Find meaningful statements, engaging discussions and strong reactions from the context of a full video." },
+  { icon: Captions, title: "Captions when you want them", text: "Choose synchronized subtitles for a vertical clip while keeping the source recording’s original audio." },
+  { icon: Clapperboard, title: "Two output formats", text: "Create captioned vertical clips or choose the 70:30 split layout after each upload." },
+  { icon: Film, title: "Original audio retained", text: "Keep the speaker’s voice and background audio from your uploaded recording. No generated narration." },
+  { icon: Check, title: "Review before sharing", text: "Preview generated clips and download them during the private access window." },
 ];
+
+const workflowBars = [24, 42, 31, 59, 37, 72, 48, 66, 35, 54, 76, 44, 61, 29, 50, 68, 39, 57, 73, 46];
 
 export default function HomePage() {
   return (
-    <>
-      <section className="hero-section">
-        <div className="hero-glow hero-glow-one" /><div className="hero-glow hero-glow-two" />
-        <div className="hero-grid">
-          <div className="hero-copy">
-            <div className="eyebrow"><span className="eyebrow-icon"><Sparkles size={13} /></span> LONG VIDEO IN. GREAT MOMENTS OUT.</div>
-            <h1>Find the moment.<br /><span>Make it a clip.</span></h1>
-            <p className="hero-lede">YouToClip listens for the ideas, reactions, and stories worth sharing — then shapes them into short vertical videos.</p>
-            <div className="hero-actions"><Link className="button button-primary button-large" href="/signup">Start with your video <ArrowRight size={17} /></Link><Link className="button button-outline button-large" href="/how-it-works"><Play size={15} /> See how it works</Link></div>
-            <div className="hero-proof"><span><Check size={14} /> Upload your own video</span><span><Check size={14} /> Original audio preserved</span><span><Check size={14} /> No AI narration</span></div>
-          </div>
-          <div className="hero-visual" aria-label="Preview of the YouToClip clip creation workflow">
-            <div className="visual-orbit orbit-one" /><div className="visual-orbit orbit-two" />
-            <div className="workflow-card">
-              <div className="workflow-top"><div><span className="tiny-overline">YOUR VIDEO</span><strong>studio-session.mp4</strong></div><span className="file-pill">MP4</span></div>
-              <div className="timeline-preview"><div className="timeline-frame frame-a"><span>00:18</span></div><div className="timeline-frame frame-b"><span>04:32</span></div><div className="timeline-frame frame-c"><span>11:09</span></div><div className="timeline-frame frame-d"><span>18:46</span></div><div className="timeline-play"><Play size={14} fill="currentColor" /></div></div>
-              <div className="scan-row"><span className="scan-mark"><WandSparkles size={15} /></span><div><strong>Finding the parts worth keeping</strong><span>Conversation · explanation · reaction</span></div><span className="scan-check"><Check size={14} /></span></div>
-              <div className="moment-list"><div className="moment-row"><span className="moment-time">02:14</span><span className="moment-bar"><i style={{ width: "62%" }} /></span><span className="moment-score">Idea</span></div><div className="moment-row"><span className="moment-time">08:37</span><span className="moment-bar"><i style={{ width: "82%" }} /></span><span className="moment-score">Story</span></div><div className="moment-row"><span className="moment-time">16:02</span><span className="moment-bar"><i style={{ width: "70%" }} /></span><span className="moment-score">Reaction</span></div></div>
-              <div className="output-preview"><div className="phone-preview"><div className="phone-screen"><span className="phone-caption">“That’s when it finally clicked.”</span><span className="phone-controls"><i /><i /><i /></span></div></div><div className="output-detail"><span className="tiny-overline">READY TO SHARE</span><strong>Vertical clip</strong><span className="duration-chip"><Clock3 size={12} /> 00:42</span></div><span className="ready-badge"><Check size={12} /> Ready</span></div>
+    <main className="marketing-home" id="top">
+      <section className="marketing-hero">
+        <div className="marketing-hero-inner">
+          <div className="marketing-hero-copy">
+            <p className="marketing-eyebrow"><span /> AI video clipping, made clear</p>
+            <h1>Your videos.<br />Your <em>best moments.</em><br />Ready to share.</h1>
+            <p className="marketing-hero-lede">Turn long videos into short, engaging clips with AI-powered moment selection and captions.</p>
+            <div className="marketing-actions">
+              <Link className="marketing-button marketing-button-gold" href="/signup" prefetch>Start Free Trial <ArrowRight size={17} /></Link>
+              <Link className="marketing-button marketing-button-outline" href="#how-it-works"><PlayIcon /> See How It Works</Link>
             </div>
-            <div className="floating-note note-top"><span className="note-icon note-icon-purple"><AudioLines size={16} /></span><span>Natural speech<br /><b>kept intact</b></span></div>
-            <div className="floating-note note-bottom"><span className="note-icon note-icon-green"><Captions size={16} /></span><span>Captions<br /><b>in sync</b></span></div>
-            <div className="visual-caption"><span className="caption-dot" /> Concept preview · generated clips appear after processing</div>
+            <div className="marketing-proof"><span><Check size={15} /> Upload your own video</span><span><Check size={15} /> Keep original audio</span><span><Check size={15} /> Choose your format</span></div>
+          </div>
+
+          <div className="workflow-illustration" role="img" aria-label="Illustration of a video being reviewed and prepared as short clips. This is not a product screenshot.">
+            <div className="workflow-illustration-top"><span className="workflow-label">A SIMPLE WORKFLOW</span><span className="workflow-status"><i /> 3 steps</span></div>
+            <div className="workflow-source"><span className="workflow-video-icon"><Film size={19} /></span><span><b>Your video</b><small>Uploaded from your device</small></span><span className="workflow-file">VIDEO</span></div>
+            <div className="workflow-track" aria-hidden="true">{workflowBars.map((height, index) => <i key={index} style={{ height: (height + "%") }} />)}</div>
+            <div className="workflow-selection"><span className="workflow-selection-icon"><AudioLines size={17} /></span><span><b>AI finds meaningful moments</b><small>Conversation · explanation · reaction</small></span><ArrowDownRight size={18} /></div>
+            <div className="workflow-output">
+              <div className="workflow-output-copy"><span className="workflow-label">THEN CHOOSE</span><b>Your output format</b><small>Keep the original audio</small></div>
+              <div className="workflow-format workflow-format-active"><Captions size={16} /><span>Captions</span></div>
+              <div className="workflow-format"><Clapperboard size={16} /><span>70:30</span></div>
+            </div>
+            <p className="workflow-disclaimer">Concept illustration · generated clips appear after processing</p>
           </div>
         </div>
-        <div className="hero-scroll"><span>THE EDITING WORKFLOW, SIMPLIFIED</span><ArrowDownRight size={15} /></div>
+        <a className="marketing-scroll" href="#how-it-works">See how it works <ArrowDownRight size={15} /></a>
       </section>
 
-      <section className="section process-section" id="how-it-works">
-        <div className="section-heading"><div><span className="section-kicker">A CLEARER WAY TO CLIP</span><h2>From full-length to <em>feed-ready.</em></h2></div><p>Keep the story. Lose the search. YouToClip helps you move from a long recording to a set of focused, vertical moments.</p></div>
-        <div className="process-steps"><article><span className="step-number">01</span><div className="step-icon"><Upload size={20} /></div><h3>Upload your video</h3><p>Bring a video file from your device. Your media stays private to your account.</p><span className="step-arrow"><ArrowRight size={17} /></span></article><article><span className="step-number">02</span><div className="step-icon"><Sparkles size={20} /></div><h3>Choose the output</h3><p>Pick synchronized captions or a clean 70:30 split-screen format for this upload.</p><span className="step-arrow"><ArrowRight size={17} /></span></article><article><span className="step-number">03</span><div className="step-icon"><Film size={20} /></div><h3>Preview and download</h3><p>Review the generated clips, then download them while the private access window is open.</p><span className="step-arrow"><ArrowRight size={17} /></span></article></div>
+      <section className="marketing-section marketing-how" id="how-it-works">
+        <div className="marketing-section-heading">
+          <p className="marketing-eyebrow">HOW IT WORKS</p>
+          <h2>Three steps from full video<br />to <em>shareable clips.</em></h2>
+          <p>Upload a file, choose a format, then review the clips created from the moments that matter.</p>
+        </div>
+        <div className="marketing-steps">
+          <article><span className="marketing-step-number">01</span><span className="marketing-step-icon"><Upload size={21} /></span><h3>Upload your video</h3><p>Select a video file from your device. YouTube URL input is not supported.</p></article>
+          <article><span className="marketing-step-number">02</span><span className="marketing-step-icon"><AudioLines size={21} /></span><h3>AI finds the best moments</h3><p>AI-assisted analysis identifies engaging passages and shapes them into short clips.</p></article>
+          <article><span className="marketing-step-number">03</span><span className="marketing-step-icon"><Film size={21} /></span><h3>Preview and download</h3><p>Review generated clips and download them while their private access window is open.</p></article>
+        </div>
       </section>
 
-      <section className="section feature-section">
-        <div className="section-heading section-heading-center"><span className="section-kicker">THOUGHTFUL BY DESIGN</span><h2>Good clips keep the <em>context.</em></h2><p>Automatic doesn’t have to mean careless. The workflow is built around what makes a moment worth watching.</p></div>
-        <div className="capability-grid">{capabilities.map(({ icon: Icon, title, text }, index) => <article className={`capability-card capability-${index + 1}`} key={title}><div className="capability-icon"><Icon size={19} /></div><span className="capability-index">0{index + 1}</span><h3>{title}</h3><p>{text}</p></article>)}</div>
+      <section className="marketing-section marketing-features" id="features">
+        <div className="marketing-section-heading marketing-section-heading-centered">
+          <p className="marketing-eyebrow">MADE FOR THE MOMENT</p>
+          <h2>Shorter edits.<br /><em>Story still intact.</em></h2>
+          <p>Tools for turning long recordings into concise clips without replacing what made the original worth watching.</p>
+        </div>
+        <div className="marketing-feature-grid">{capabilities.map(({ icon: Icon, title, text }) => <article className="marketing-feature-card" key={title}><span className="marketing-feature-icon"><Icon size={20} /></span><h3>{title}</h3><p>{text}</p></article>)}</div>
       </section>
 
-      <section className="section format-section">
-        <div className="format-card"><div className="format-copy"><span className="section-kicker">TWO WAYS TO FINISH</span><h2>One upload.<br /><em>Your format.</em></h2><p>Choose an output format after every upload. Your choice stays with that processing job.</p><Link href="/features" className="text-link">Explore the formats <ArrowRight size={15} /></Link></div><div className="format-options"><article className="format-option"><div className="format-phone format-phone-caption"><span className="format-play"><Play size={11} fill="currentColor" /></span><span className="format-subtitle">“Here’s the part<br />that changes everything.”</span></div><div><span className="format-tag">OPTION A</span><strong>Video with captions</strong><span>Synced subtitles · Original audio</span></div></article><article className="format-option"><div className="format-phone format-phone-split"><span className="split-main" /><span className="split-support" /></div><div><span className="format-tag">OPTION B</span><strong>70:30 video format</strong><span>Stacked split · Original audio</span></div></article></div></div>
+      <section className="marketing-pricing-section" id="pricing">
+        <MarketingPricing />
       </section>
 
-      <section className="final-cta"><div className="cta-sparkle"><Sparkles size={16} /></div><span className="section-kicker">YOUR STORY HAS SHORTER VERSIONS</span><h2>Start with one video.</h2><p>Upload, choose your format, and let the best moments surface.</p><Link href="/signup" className="button button-primary button-large">Create your workspace <ArrowRight size={17} /></Link><span className="cta-footnote">No YouTube URL input · Upload a video file from your device</span></section>
-    </>
+      <section className="marketing-section marketing-faq-section" id="faq">
+        <MarketingFaq />
+      </section>
+
+      <section className="marketing-final-cta">
+        <p className="marketing-eyebrow">YOUR NEXT VIDEO, MADE MORE SHAREABLE</p>
+        <h2>Find the moments<br />people will remember.</h2>
+        <p>Create an account to explore the YouToClip workflow.</p>
+        <Link className="marketing-button marketing-button-gold" href="/signup" prefetch>Get Started <ArrowRight size={17} /></Link>
+      </section>
+    </main>
   );
+}
+
+function PlayIcon() {
+  return <span className="marketing-play-icon" aria-hidden="true">▶</span>;
 }

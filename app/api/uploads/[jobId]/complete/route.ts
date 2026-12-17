@@ -4,16 +4,19 @@ import { apiError, apiSuccess, readJson } from "@/lib/http";
 import { hasSupabaseServerConfig } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { completeMultipartUpload, headMediaObject } from "@/lib/storage/r2";
+import { rateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
+  if (!await rateLimit(request, "upload-complete", 10, 60_000)) return apiError("Too many upload requests. Try again shortly.", 429, "RATE_LIMITED");
   const auth = await authenticateRequest();
   if (!auth.user) return auth.response;
   if (!hasSupabaseServerConfig()) return apiError("Supabase server credentials are not configured.", 503);
 
   const { jobId } = await params;
-  const body = await readJson<{ parts: Array<{ partNumber: number; etag: string }> }>(request);
+  if (!await rateLimit(request, "upload-complete-job", 5, 60_000, jobId)) return apiError("Too many upload requests. Try again shortly.", 429, "RATE_LIMITED");
+  const body = await readJson<{ parts: Array<{ partNumber: number; etag: string }> }>(request, 1024 * 1024);
   if (!Array.isArray(body?.parts) || body.parts.length < 1 || body.parts.length > 10000 || body.parts.some((part) => !Number.isInteger(part.partNumber) || part.partNumber < 1 || typeof part.etag !== "string" || part.etag.length > 200)) {
     return apiError("Invalid multipart completion list.");
   }

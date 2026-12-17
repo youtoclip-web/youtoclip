@@ -2,11 +2,13 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { hasSupabasePublicConfig } from "@/lib/env";
 import { publicEnv } from "@/lib/public-env";
+import { supabaseCookieOptions } from "@/lib/supabase/cookie-options";
 
 export async function createSupabaseServerClient() {
   if (!hasSupabasePublicConfig()) return null;
   const cookieStore = await cookies();
   return createServerClient(publicEnv.supabaseUrl!, publicEnv.supabasePublishableKey!, {
+    cookieOptions: supabaseCookieOptions,
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll: (items) => {
@@ -24,6 +26,6 @@ export async function getCurrentUser() {
   const supabase = await createSupabaseServerClient();
   if (!supabase) return null;
   const { data, error } = await supabase.auth.getUser();
-  if (error) return null;
+  if (error || !data.user?.email_confirmed_at) return null;
   return data.user;
 }

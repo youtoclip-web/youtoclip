@@ -4,15 +4,18 @@ import { apiError, apiSuccess } from "@/lib/http";
 import { hasR2Config, hasSupabaseServerConfig } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { abortMultipartUpload, deleteMediaObject } from "@/lib/storage/r2";
+import { rateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
+  if (!await rateLimit(request, "upload-abort", 10, 60_000)) return apiError("Too many upload requests. Try again shortly.", 429, "RATE_LIMITED");
   const auth = await authenticateRequest();
   if (!auth.user) return auth.response;
   if (!hasR2Config() || !hasSupabaseServerConfig()) return apiError("Storage and database credentials are required to abort safely.", 503);
 
   const { jobId } = await params;
+  if (!await rateLimit(request, "upload-abort-job", 5, 60_000, jobId)) return apiError("Too many upload requests. Try again shortly.", 429, "RATE_LIMITED");
   const { data, error } = await auth.supabase
     .from("processing_jobs")
     .select("id,user_id,status,upload_id,uploads(original_object_key,multipart_upload_id)")
